@@ -36,7 +36,8 @@
             <tb:TaskbarIcon
                 Name="taskbarControl"
                 IconSource="/icons/twitch_chat2.ico"
-                ToolTipText="Twitch Chat Overlay">
+                ToolTipText="Twitch Chat Overlay"
+                TrayLeftMouseUp="TaskbarIcon_TrayLeftMouseUp">
 
                 <tb:TaskbarIcon.ContextMenu>
                     <ContextMenu ui:ThemeManager.RequestedTheme="Dark" x:Name="contextMenu">

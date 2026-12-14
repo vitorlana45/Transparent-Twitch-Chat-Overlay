@@ -65,6 +65,7 @@ namespace TransparentTwitchChatWPF
             AllowInteraction = allowInteraction;
 
             InitializeComponent();
+            MinimizeHelper.Attach(this, hideInstead: false);
 
             HashCode = Hasher.Create64BitHash(URL);
             

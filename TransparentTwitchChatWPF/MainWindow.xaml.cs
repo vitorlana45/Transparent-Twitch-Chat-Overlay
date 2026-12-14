@@ -181,6 +181,7 @@ public partial class MainWindow : Window, BrowserWindow
         NativeChatFileManager nativeChatFileManager)
     {
         InitializeComponent();
+        MinimizeHelper.Attach(this, hideInstead: true);
         DataContext = this;
 
         _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
@@ -727,6 +728,7 @@ public partial class MainWindow : Window, BrowserWindow
 
     public void ResetWindowState()
     {
+        if (!this.IsVisible) this.Show();
         drawBorders();
         this.WindowState = WindowState.Normal;
         this.Left = 10;
@@ -1676,8 +1678,14 @@ public partial class MainWindow : Window, BrowserWindow
         this.webView.CoreWebView2.OpenDevToolsWindow();
     }
 
+    private void TaskbarIcon_TrayLeftMouseUp(object sender, RoutedEventArgs e)
+    {
+        MinimizeHelper.Restore(this);
+    }
+
     private void MenuItem_BringToTopTimer(object sender, RoutedEventArgs e)
     {
+        MinimizeHelper.Restore(this);
         StartCheckForegroundWindowTimer();
     }
 
