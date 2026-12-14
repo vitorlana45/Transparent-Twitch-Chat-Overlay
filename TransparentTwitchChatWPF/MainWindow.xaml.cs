@@ -847,7 +847,7 @@ public partial class MainWindow : Window, BrowserWindow
 
     private void MenuItem_VisitWebsite(object sender, RoutedEventArgs e)
     {
-        ShellHelper.OpenUrl("https://github.com/baffler/Transparent-Twitch-Chat-Overlay/releases/latest");
+        ShellHelper.OpenUrl("https://github.com/vitorlana45/Transparent-Twitch-Chat-Overlay/releases/latest");
         e.Handled = true;
     }
 
