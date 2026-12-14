@@ -143,7 +143,11 @@ const PlatformChat = (function () {
     ".platform-stat-viewers .platform-stat-value{color:#25F4EE}" +
     ".platform-stat-likes .platform-stat-value{color:#FE2C55}" +
     // Keep chat lines out from under the bar: older lines are cut at its bottom edge.
-    "body.has-platform-stats #chat_container{max-height:calc((100vh - 52px) / var(--scale, 1))}";
+    // Lines stack from the bottom; when the chat is full the OLDEST lines are cut at the
+    // bar's bottom edge, so new messages always stay visible.
+    "body.has-platform-stats #chat_container{max-height:calc((100vh - 52px) / var(--scale, 1));" +
+    "display:flex;flex-direction:column;justify-content:flex-end}" +
+    "body.has-platform-stats #chat_container > .chat_line{flex-shrink:0}";
   (document.head || document.documentElement).appendChild(style);
 
   // Live counters (viewers, likes) shown in a small bar at the top of the overlay.
