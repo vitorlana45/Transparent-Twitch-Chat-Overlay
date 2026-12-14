@@ -125,7 +125,10 @@ const PlatformChat = (function () {
   const style = document.createElement("style");
   style.textContent =
     ".platform-icon{display:inline-block;width:1em;height:1em;margin-right:0.25em;vertical-align:-0.12em}" +
-    ".platform-icon svg{width:100%;height:100%;display:block}";
+    ".platform-icon svg{width:100%;height:100%;display:block}" +
+    // TikTok events (joins, likes, shares, follows, notices): shown like TikTok, a bit dimmer.
+    '.chat_line[data-id^="tt-ev-"]{opacity:0.75}' +
+    '.chat_line[data-id^="tt-ev-"] .message{font-style:italic}';
   (document.head || document.documentElement).appendChild(style);
 
   return { receive, status, renderRuns, serviceIcon };

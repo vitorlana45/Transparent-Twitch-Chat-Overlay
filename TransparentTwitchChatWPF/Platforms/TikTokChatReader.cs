@@ -25,6 +25,8 @@ public sealed class TikTokChatReader : IDisposable
     private DateTime _lastActivity = DateTime.UtcNow;
     private bool _disposed;
     private bool _promptedForLogin;
+    private readonly HashSet<string> _recentKeys = new();
+    private readonly Queue<string> _recentOrder = new();
 
     public event Action<PlatformChatMessage> MessageReceived;
     public event Action<PlatformStatus> StatusChanged;
@@ -130,15 +132,30 @@ public sealed class TikTokChatReader : IDisposable
                         "----\n" + Str(root, "parent") + "\n>>> " + Str(root, "html") + "\n");
                     break;
 #endif
-                case "chat":
-                case "gift":
+                case "message":
+                    string kind = Str(root, "kind");
+                    if (kind is not ("chat" or "gift" or "event" or "system")) break;
+                    string user = Str(root, "user");
+                    if (kind == "system") user = "TikTok";
+
+                    // Rows already on the page when it (re)loads come as history:
+                    // skip the ones this reader already forwarded.
+                    string key = kind + "|" + user + "|" + Str(root, "text");
+                    bool isHistory = root.TryGetProperty("history", out var h) && h.ValueKind == JsonValueKind.True;
+                    if (isHistory && _recentKeys.Contains(key)) break;
+                    if (_recentKeys.Add(key))
+                    {
+                        _recentOrder.Enqueue(key);
+                        while (_recentOrder.Count > 600) _recentKeys.Remove(_recentOrder.Dequeue());
+                    }
+
                     var msg = new PlatformChatMessage
                     {
                         Platform = "tiktok",
-                        Kind = kindEl.GetString(),
-                        Id = "tt-" + Guid.NewGuid().ToString("N"),
-                        User = Str(root, "user"),
-                        UserId = Str(root, "user"),
+                        Kind = kind == "gift" ? "gift" : kind == "chat" ? "chat" : "event",
+                        Id = (kind is "event" or "system" ? "tt-ev-" : "tt-") + Guid.NewGuid().ToString("N"),
+                        User = user,
+                        UserId = user,
                     };
                     // Text and emoji images, in the order they appear in the comment.
                     if (root.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array)
@@ -229,71 +246,92 @@ public sealed class TikTokChatReader : IDisposable
 
   const textOf = (el) => (el ? (el.innerText || el.textContent || '') : '').replace(/\s+/g, ' ').trim();
 
-  const imagesIn = (el, skip) => Array.from(el ? el.querySelectorAll('img[src^="https://"]') : [])
-    .filter((img) => !skip || !skip.contains(img))
-    .filter((img) => !/avatar/i.test(img.className + ' ' + (img.alt || '')))
-    .map((img) => img.src).slice(0, 4);
-
-  // TikTok renders chat in a virtualised list: each row is a wrapper with a
-  // data-index, and DOM nodes are recycled. A message is identified by its
-  // data-index + author + text, and found through its author element.
-  const SKIP_ROWS = '[data-e2e="enter-message"], [data-e2e="social-message"]';
+  // Mirror of the TikTok chat: every row the page shows (comments, gifts,
+  // joins, likes, shares, follows, system notices) is forwarded as-is.
+  // TikTok renders the chat as a virtualised list: rows are wrappers with a
+  // data-index and DOM nodes are recycled, so a row is identified by its
+  // data-index + content.
+  const CHAT_ROW_MARK = '[data-e2e="message-owner-name"], [data-e2e="enter-message"], [data-e2e="social-message"], [data-e2e="chat-message"]';
+  const EVENT_ROWS = '[data-e2e="enter-message"], [data-e2e="social-message"]';
   const seenKeys = new Set();
   let primed = false;
 
-  function rowOf(nameEl) {
-    return nameEl.closest('[data-index]') || nameEl.closest('[data-e2e="chat-message"]') || nameEl.parentElement && nameEl.parentElement.parentElement;
-  }
+  const isAvatar = (img) => /-avt-|avatar/i.test((img.getAttribute('src') || '') + ' ' + img.className) ||
+    !!img.closest('[class*="rounded-[50%]"]');
 
-  function readRow(row, nameEl) {
-    if (nameEl.closest(SKIP_ROWS) || row.closest(SKIP_ROWS) || row.querySelector(SKIP_ROWS)) return null;
-    const user = (nameEl.getAttribute('title') || textOf(nameEl)).trim();
-    if (!user) return null;
-
-    // Row layout: [avatar] [column: (badges + name line) (message body)].
-    // Read only the message body, keeping text and emoji images in order.
-    const nameLine = (nameEl.closest('.inline-flex') || nameEl).parentElement;
-    let body = nameLine && nameLine.nextElementSibling;
-    if (!body || body.contains(nameEl)) body = row.querySelector('.break-words.align-middle');
-    if (!body || body.contains(nameEl)) return null;
-
+  // Text and images of a node, in order. `skip` is a subtree to leave out.
+  function partsOf(node, skip) {
     const parts = [];
-    const walk = (node) => {
-      node.childNodes.forEach((c) => {
+    const walk = (n) => {
+      n.childNodes.forEach((c) => {
+        if (skip && c === skip) return;
         if (c.nodeType === 3) { if (c.textContent) parts.push({ t: c.textContent }); }
         else if (c.nodeType === 1 && c.tagName === 'IMG') {
           const src = c.getAttribute('src') || '';
-          if (/^https:\/\//.test(src) || /^data:image\/(png|webp|gif|jpeg);base64,/.test(src)) parts.push({ i: src });
+          if (!isAvatar(c) && (/^https:\/\//.test(src) || /^data:image\/(png|webp|gif|jpeg);base64,/.test(src))) parts.push({ i: src });
         }
-        else if (c.nodeType === 1) walk(c);
+        else if (c.nodeType === 1 && !/^(SVG|BUTTON|STYLE|SCRIPT)$/i.test(c.tagName) && c.getAttribute('data-e2e') !== 'more-action-button') walk(c);
       });
     };
-    walk(body);
-    const text = parts.filter((p) => p.t).map((p) => p.t).join('').replace(/\s+/g, ' ').trim();
+    walk(node);
+    return parts;
+  }
+  const joinText = (parts) => parts.filter((p) => p.t).map((p) => p.t).join('').replace(/\s+/g, ' ').trim();
+
+  function chatRows() {
+    const mark = document.querySelector(CHAT_ROW_MARK);
+    const first = mark && mark.closest('[data-index]');
+    if (!first || !first.parentElement) return [];
+    return Array.from(first.parentElement.children).filter((r) => r.hasAttribute('data-index'));
+  }
+
+  function readRow(row) {
+    const nameEl = row.querySelector('[data-e2e="message-owner-name"]');
+    const user = nameEl ? (nameEl.getAttribute('title') || textOf(nameEl)).trim() : '';
+    // The author line holds badges + name; leave it out of the message.
+    const nameBox = nameEl ? (nameEl.closest('.inline-flex') || nameEl) : null;
+
+    if (!user) {
+      // System notice (welcome text, LIVE rules...).
+      const parts = partsOf(row);
+      const text = joinText(parts);
+      return text ? { kind: 'system', user: '', text, parts } : null;
+    }
+
+    const isEvent = !!row.querySelector(EVENT_ROWS) || !!row.closest(EVENT_ROWS);
+    const nameLine = nameBox.parentElement;
+    const body = !isEvent && nameLine && nameLine.nextElementSibling && !nameLine.nextElementSibling.contains(nameEl)
+      ? nameLine.nextElementSibling : null;
+
+    const parts = body ? partsOf(body) : partsOf(row, nameBox);
+    const text = joinText(parts);
     if (!text && !parts.some((p) => p.i)) return null;
 
-    // Likes, shares and follows are events, not comments.
-    if (/^(curtiu a live|liked the live|compartilhou (a|esta) live|shared the live|seguiu (o|a) (host|anfitri)|followed the host|começou a seguir|started following)/i.test(text)) return null;
-
     const isGift = !!row.querySelector('[class*="Gift"], [class*="gift"]') || /\b(enviou|sent)\b.*\bx\s?\d+/i.test(text);
-    return { kind: isGift ? 'gift' : 'chat', user, text, parts };
+    const kind = isGift ? 'gift' : (body ? 'chat' : 'event');
+    return { kind, user, text, parts };
   }
 
   function sweep() {
-    document.querySelectorAll('[data-e2e="message-owner-name"]').forEach((nameEl) => {
-      const row = rowOf(nameEl);
-      if (!row) return;
-      if (window.__ttcoDebug && (window.__ttcoDebugRows = (window.__ttcoDebugRows || 0) + 1) <= 6 && !row.querySelector(SKIP_ROWS)) {
-        post({ ttco: 'debug', html: row.outerHTML.replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>').slice(0, 4000), parent: 'ROW' });
-      }
-      const msg = readRow(row, nameEl);
+    chatRows().forEach((row) => {
+      const msg = readRow(row);
       if (!msg) return;
-      const key = (row.getAttribute('data-index') || '') + '|' + msg.user + '|' + msg.text;
+      const key = (row.getAttribute('data-index') || '') + '|' + msg.kind + '|' + msg.user + '|' + msg.text;
       if (seenKeys.has(key)) return;
       seenKeys.add(key);
-      if (seenKeys.size > 2000) seenKeys.delete(seenKeys.values().next().value);
-      if (primed) post({ ttco: msg.kind, user: msg.user, text: msg.text, parts: msg.parts });
-      else if (window.__ttcoDebug) post({ ttco: 'debug', html: row.outerHTML.slice(0, 3000), parent: 'HISTORY' });
+      if (seenKeys.size > 3000) seenKeys.delete(seenKeys.values().next().value);
+      post({ ttco: 'message', kind: msg.kind, user: msg.user, text: msg.text, parts: msg.parts, history: !primed });
+    });
+
+    // On busy lives TikTok shows joins in a bar pinned under the chat, outside the list.
+    document.querySelectorAll(EVENT_ROWS).forEach((el) => {
+      if (el.closest('[data-index]')) return;
+      const msg = readRow(el);
+      if (!msg) return;
+      const key = 'bar|' + msg.user + '|' + msg.text;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      post({ ttco: 'message', kind: 'event', user: msg.user, text: msg.text, parts: msg.parts, history: !primed });
     });
   }
 
@@ -314,7 +352,8 @@ public sealed class TikTokChatReader : IDisposable
       pending = true;
       setTimeout(() => { pending = false; sweep(); }, 150);
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
-    // Whatever is in the chat during the first seconds is history: remember it, don't send it.
+    // Rows already in the chat when the page opens are sent as history; the host
+    // drops any it already showed (e.g. after a reload).
     setTimeout(() => { sweep(); primed = true; }, 4000);
     setInterval(checkPageState, 5000);
     checkPageState();
