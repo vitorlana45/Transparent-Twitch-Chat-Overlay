@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Windows;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
@@ -71,6 +71,7 @@ public sealed class TikTokChatReader : IDisposable
         core.IsMuted = true;
         core.Settings.AreDefaultContextMenusEnabled = true;
         core.WebMessageReceived += OnWebMessage;
+        PopupWindowHelper.Attach(core);
 #if DEBUG
         await core.AddScriptToExecuteOnDocumentCreatedAsync("window.__ttcoDebug = true;");
 #endif

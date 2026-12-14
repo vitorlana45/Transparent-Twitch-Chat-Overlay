@@ -159,6 +159,7 @@ namespace TransparentTwitchChatWPF
             //webView.CoreWebView2InitializationCompleted += webView_CoreWebView2InitializationCompleted;
             webView.NavigationCompleted += webView_NavigationCompleted;
             webView.CoreWebView2.ProcessFailed += webView_CoreWebView2ProcessFailed;
+            PopupWindowHelper.Attach(webView.CoreWebView2);
 
             webView.CoreWebView2.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Auto;
 
@@ -208,10 +209,12 @@ namespace TransparentTwitchChatWPF
                     WindowHelper.SetWindowInteractable(hwnd); // Make frame interactable
                     if (webView != null)
                     {
+                        // With borders shown the page is always clickable (sign-in, "Allow" buttons).
+                        // "Allow Interaction" only controls clicks while the borders are hidden.
                         this.Dispatcher.Invoke(() =>
                         {
-                            webView.IsHitTestVisible = AllowInteraction;
-                            webView.Focusable = AllowInteraction;
+                            webView.IsHitTestVisible = true;
+                            webView.Focusable = true;
                         });
                     }
 
@@ -356,7 +359,7 @@ namespace TransparentTwitchChatWPF
             // If interactable, ensure the minimum opacity is 0.01.
             // Otherwise, the value is already valid.
             bool isInteractable = (AllowInteraction && _isOverlayInteractable) ||
-                                  (AllowInteraction && _currentMode == WindowDisplayMode.Setup);
+                                  _currentMode == WindowDisplayMode.Setup;
 
             double finalOpacity = isInteractable
                 ? Math.Max(0.01, remappedOpacity)

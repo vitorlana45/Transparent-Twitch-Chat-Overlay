@@ -465,6 +465,7 @@ public partial class MainWindow : Window, BrowserWindow
         webView.NavigationCompleted += webView_NavigationCompleted;
         webView.WebMessageReceived += webView_WebMessageReceived;
         webView.CoreWebView2.ProcessFailed += webView_CoreWebView2ProcessFailed;
+        PopupWindowHelper.Attach(webView.CoreWebView2);
 
         ApplyVirtualHostMappings(webView.CoreWebView2);
         webView.CoreWebView2.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Auto;
