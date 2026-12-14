@@ -30,6 +30,7 @@ public sealed class TikTokChatReader : IDisposable
 
     public event Action<PlatformChatMessage> MessageReceived;
     public event Action<PlatformStatus> StatusChanged;
+    public event Action<PlatformStats> StatsChanged;
 
     public TikTokChatReader(string user, ILogger logger)
     {
@@ -177,6 +178,10 @@ public sealed class TikTokChatReader : IDisposable
                         MessageReceived?.Invoke(msg);
                     break;
 
+                case "stats":
+                    StatsChanged?.Invoke(new PlatformStats { Platform = "tiktok", Viewers = Str(root, "viewers"), Likes = Str(root, "likes") });
+                    break;
+
                 case "state":
                     string state = Str(root, "state");
                     string detail = state switch
@@ -294,7 +299,8 @@ public sealed class TikTokChatReader : IDisposable
 
     if (!user) {
       // System notice (welcome text, LIVE rules...).
-      const parts = partsOf(row);
+      // Leave out TikTok's "New" divider that shares the row with the notice.
+      const parts = partsOf(row).filter((p) => !(p.t && /^\s*(novo|new|novas mensagens|new messages)\s*$/i.test(p.t)));
       const text = joinText(parts);
       return text ? { kind: 'system', user: '', text, parts } : null;
     }
@@ -336,6 +342,19 @@ public sealed class TikTokChatReader : IDisposable
     });
   }
 
+  // Viewer count (chat header "Espectadores · 180") and the room's like total.
+  let lastStats = '';
+  function readStats() {
+    let viewers = '';
+    const label = Array.from(document.querySelectorAll('div, span')).find((el) =>
+      el.children.length === 0 && /^(espectadores|viewers)$/i.test((el.textContent || '').trim()));
+    if (label && label.nextElementSibling) viewers = (label.nextElementSibling.textContent || '').replace(/[^0-9.,KkMm]/g, '');
+    const likeEl = document.querySelector('[data-e2e="room-header-like-count"]');
+    const likes = likeEl ? (likeEl.textContent || '').replace(/[^0-9.,KkMm]/g, '') : '';
+    const stats = viewers + '|' + likes;
+    if (stats !== lastStats && (viewers || likes)) { lastStats = stats; post({ ttco: 'stats', viewers, likes }); }
+  }
+
   function checkPageState() {
     const body = textOf(document.body).toLowerCase();
     if (/^\/login/.test(location.pathname)) setState('login');
@@ -344,6 +363,7 @@ public sealed class TikTokChatReader : IDisposable
     else if (/live (has )?ended|live encerrada|a live terminou|não está ao vivo|is not live|live has ended/.test(body)) setState('offline');
     else if (document.querySelector('[data-e2e="modal-title"]') && /log in|entrar|login/.test(body)) setState('login');
     post({ ttco: 'heartbeat' });
+    if (lastState === 'live') readStats();
   }
 
   function start() {

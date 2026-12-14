@@ -69,6 +69,10 @@ nativeChatHost.addEventListener('message', event => {
           PlatformChat.status(message.payload);
           return;
 
+      case 'platformStats':
+          PlatformChat.stats(message.payload);
+          return;
+
       default:
           console.warn("Received unknown message type:", message.type);
           return;

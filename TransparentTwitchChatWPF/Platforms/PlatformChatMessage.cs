@@ -1,4 +1,4 @@
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
 namespace TransparentTwitchChatWPF.Platforms;
 
@@ -23,6 +23,13 @@ public sealed class PlatformChatMessage
 }
 
 /// <summary>Connection state of a platform, shown in the overlay and logs.</summary>
+public sealed class PlatformStats
+{
+    [JsonPropertyName("platform")] public string Platform { get; set; } = "";
+    [JsonPropertyName("viewers")] public string Viewers { get; set; } = "";
+    [JsonPropertyName("likes")] public string Likes { get; set; } = "";
+}
+
 public sealed class PlatformStatus
 {
     [JsonPropertyName("platform")] public string Platform { get; set; } = "";

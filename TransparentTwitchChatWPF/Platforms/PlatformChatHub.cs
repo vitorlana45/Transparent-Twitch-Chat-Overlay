@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
@@ -64,6 +64,7 @@ public sealed class PlatformChatHub : IDisposable
                 _tiktok = new TikTokChatReader(tiktokUser, _logger);
                 _tiktok.MessageReceived += Forward;
                 _tiktok.StatusChanged += ForwardStatus;
+                _tiktok.StatsChanged += stats => Post("platformStats", stats);
                 try
                 {
                     await _tiktok.StartAsync();
