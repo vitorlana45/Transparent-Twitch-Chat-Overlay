@@ -24,6 +24,7 @@ public sealed class TikTokChatReader : IDisposable
     private System.Windows.Threading.DispatcherTimer _watchdog;
     private DateTime _lastActivity = DateTime.UtcNow;
     private bool _disposed;
+    private bool _promptedForLogin;
 
     public event Action<PlatformChatMessage> MessageReceived;
     public event Action<PlatformStatus> StatusChanged;
@@ -42,8 +43,8 @@ public sealed class TikTokChatReader : IDisposable
         _window = new Window
         {
             Title = $"TikTok LIVE – @{_user} (feche para esconder)",
-            Width = 480,
-            Height = 760,
+            Width = 1280,
+            Height = 800,
             ShowInTaskbar = false,
             ShowActivated = false,
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -68,6 +69,9 @@ public sealed class TikTokChatReader : IDisposable
         core.IsMuted = true;
         core.Settings.AreDefaultContextMenusEnabled = true;
         core.WebMessageReceived += OnWebMessage;
+#if DEBUG
+        await core.AddScriptToExecuteOnDocumentCreatedAsync("window.__ttcoDebug = true;");
+#endif
         await core.AddScriptToExecuteOnDocumentCreatedAsync(CaptureScript);
 
         Report("connecting", $"@{_user}", true);
@@ -119,6 +123,13 @@ public sealed class TikTokChatReader : IDisposable
 
             switch (kindEl.GetString())
             {
+#if DEBUG
+                case "debug":
+                    System.IO.File.AppendAllText(
+                        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TransparentTwitchChatWPF", "tiktok-debug.log"),
+                        "----\n" + Str(root, "parent") + "\n>>> " + Str(root, "html") + "\n");
+                    break;
+#endif
                 case "chat":
                 case "gift":
                     var msg = new PlatformChatMessage
@@ -129,16 +140,20 @@ public sealed class TikTokChatReader : IDisposable
                         User = Str(root, "user"),
                         UserId = Str(root, "user"),
                     };
-                    string text = Str(root, "text");
-                    if (!string.IsNullOrEmpty(text)) msg.Runs.Add(PlatformChatMessage.TextRun(text));
-                    if (root.TryGetProperty("images", out var imgs) && imgs.ValueKind == JsonValueKind.Array)
+                    // Text and emoji images, in the order they appear in the comment.
+                    if (root.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array)
                     {
-                        foreach (var img in imgs.EnumerateArray())
+                        foreach (var p in parts.EnumerateArray())
                         {
-                            string url = img.GetString();
-                            if (!string.IsNullOrEmpty(url) && url.StartsWith("https://"))
-                                msg.Runs.Add(PlatformChatMessage.ImageRun(url));
+                            if (p.TryGetProperty("t", out var t) && t.ValueKind == JsonValueKind.String)
+                                msg.Runs.Add(PlatformChatMessage.TextRun(t.GetString()));
+                            else if (p.TryGetProperty("i", out var i) && i.ValueKind == JsonValueKind.String && IsSafeImage(i.GetString()))
+                                msg.Runs.Add(PlatformChatMessage.ImageRun(i.GetString()));
                         }
+                    }
+                    else if (!string.IsNullOrEmpty(Str(root, "text")))
+                    {
+                        msg.Runs.Add(PlatformChatMessage.TextRun(Str(root, "text")));
                     }
                     if (!string.IsNullOrEmpty(msg.User) && msg.Runs.Count > 0)
                         MessageReceived?.Invoke(msg);
@@ -155,6 +170,12 @@ public sealed class TikTokChatReader : IDisposable
                         _ => state
                     };
                     Report(state == "live" ? "connected" : state, detail, true);
+                    // TikTok only shows LIVE to signed-in users: bring the window up once so the user can sign in.
+                    if ((state == "login" || state == "captcha") && !_promptedForLogin)
+                    {
+                        _promptedForLogin = true;
+                        ShowForLogin();
+                    }
                     break;
             }
         }
@@ -163,6 +184,11 @@ public sealed class TikTokChatReader : IDisposable
             _logger.LogDebug(ex, "Ignoring malformed TikTok message");
         }
     }
+
+    private static bool IsSafeImage(string src) =>
+        !string.IsNullOrEmpty(src) &&
+        (src.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+         System.Text.RegularExpressions.Regex.IsMatch(src, @"^data:image/(png|webp|gif|jpeg);base64,[A-Za-z0-9+/=]+$"));
 
     private static string Str(JsonElement root, string name) =>
         root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() ?? "" : "";
@@ -185,8 +211,19 @@ public sealed class TikTokChatReader : IDisposable
 (() => {
   if (window.top !== window || window.__ttcoCapture) return;
   window.__ttcoCapture = true;
+
+  // The window lives off-screen; TikTok stops updating chat when the page
+  // thinks it is hidden. Always report "visible".
+  try {
+    Object.defineProperty(Document.prototype, 'visibilityState', { get: () => 'visible', configurable: true });
+    Object.defineProperty(Document.prototype, 'hidden', { get: () => false, configurable: true });
+    Document.prototype.hasFocus = () => true;
+    const stop = (e) => e.stopImmediatePropagation();
+    document.addEventListener('visibilitychange', stop, true);
+    window.addEventListener('blur', stop, true);
+    window.addEventListener('pagehide', stop, true);
+  } catch (e) {}
   const post = (m) => { try { window.chrome.webview.postMessage(Object.assign({ ttco: '' }, m)); } catch (e) {} };
-  const seen = new WeakSet();
   let lastState = '';
   const setState = (s) => { if (s !== lastState) { lastState = s; post({ ttco: 'state', state: s }); } };
 
@@ -197,38 +234,73 @@ public sealed class TikTokChatReader : IDisposable
     .filter((img) => !/avatar/i.test(img.className + ' ' + (img.alt || '')))
     .map((img) => img.src).slice(0, 4);
 
-  function handleRow(row) {
-    if (seen.has(row)) return;
-    seen.add(row);
-    const nameEl = row.querySelector('[data-e2e="message-owner-name"]');
-    const user = textOf(nameEl);
-    if (!user) return;
+  // TikTok renders chat in a virtualised list: each row is a wrapper with a
+  // data-index, and DOM nodes are recycled. A message is identified by its
+  // data-index + author + text, and found through its author element.
+  const SKIP_ROWS = '[data-e2e="enter-message"], [data-e2e="social-message"]';
+  const seenKeys = new Set();
+  let primed = false;
 
-    const isGift = !!row.querySelector('[class*="Gift"], [class*="gift"]');
-    let text = '';
-    const body = row.querySelector('.break-words') || row.querySelector('[class*="Comment"]');
-    if (body && !(nameEl && body.contains(nameEl))) {
-      text = textOf(body);
-    } else {
-      text = textOf(row);
-      if (text.startsWith(user)) text = text.slice(user.length);
-    }
-    text = text.replace(/^[:\s]+/, '').trim();
-
-    const imgs = isGift ? imagesIn(row, nameEl && nameEl.parentElement) : imagesIn(body, null);
-    if (!text && imgs.length === 0) return;
-    post({ ttco: isGift ? 'gift' : 'chat', user, text, images: imgs });
+  function rowOf(nameEl) {
+    return nameEl.closest('[data-index]') || nameEl.closest('[data-e2e="chat-message"]') || nameEl.parentElement && nameEl.parentElement.parentElement;
   }
 
-  function scan(root) {
-    if (!(root instanceof Element)) return;
-    if (root.matches('[data-e2e="chat-message"]')) handleRow(root);
-    root.querySelectorAll('[data-e2e="chat-message"]').forEach(handleRow);
+  function readRow(row, nameEl) {
+    if (nameEl.closest(SKIP_ROWS) || row.closest(SKIP_ROWS) || row.querySelector(SKIP_ROWS)) return null;
+    const user = (nameEl.getAttribute('title') || textOf(nameEl)).trim();
+    if (!user) return null;
+
+    // Row layout: [avatar] [column: (badges + name line) (message body)].
+    // Read only the message body, keeping text and emoji images in order.
+    const nameLine = (nameEl.closest('.inline-flex') || nameEl).parentElement;
+    let body = nameLine && nameLine.nextElementSibling;
+    if (!body || body.contains(nameEl)) body = row.querySelector('.break-words.align-middle');
+    if (!body || body.contains(nameEl)) return null;
+
+    const parts = [];
+    const walk = (node) => {
+      node.childNodes.forEach((c) => {
+        if (c.nodeType === 3) { if (c.textContent) parts.push({ t: c.textContent }); }
+        else if (c.nodeType === 1 && c.tagName === 'IMG') {
+          const src = c.getAttribute('src') || '';
+          if (/^https:\/\//.test(src) || /^data:image\/(png|webp|gif|jpeg);base64,/.test(src)) parts.push({ i: src });
+        }
+        else if (c.nodeType === 1) walk(c);
+      });
+    };
+    walk(body);
+    const text = parts.filter((p) => p.t).map((p) => p.t).join('').replace(/\s+/g, ' ').trim();
+    if (!text && !parts.some((p) => p.i)) return null;
+
+    // Likes, shares and follows are events, not comments.
+    if (/^(curtiu a live|liked the live|compartilhou (a|esta) live|shared the live|seguiu (o|a) (host|anfitri)|followed the host|começou a seguir|started following)/i.test(text)) return null;
+
+    const isGift = !!row.querySelector('[class*="Gift"], [class*="gift"]') || /\b(enviou|sent)\b.*\bx\s?\d+/i.test(text);
+    return { kind: isGift ? 'gift' : 'chat', user, text, parts };
+  }
+
+  function sweep() {
+    document.querySelectorAll('[data-e2e="message-owner-name"]').forEach((nameEl) => {
+      const row = rowOf(nameEl);
+      if (!row) return;
+      if (window.__ttcoDebug && (window.__ttcoDebugRows = (window.__ttcoDebugRows || 0) + 1) <= 6 && !row.querySelector(SKIP_ROWS)) {
+        post({ ttco: 'debug', html: row.outerHTML.replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>').slice(0, 4000), parent: 'ROW' });
+      }
+      const msg = readRow(row, nameEl);
+      if (!msg) return;
+      const key = (row.getAttribute('data-index') || '') + '|' + msg.user + '|' + msg.text;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      if (seenKeys.size > 2000) seenKeys.delete(seenKeys.values().next().value);
+      if (primed) post({ ttco: msg.kind, user: msg.user, text: msg.text, parts: msg.parts });
+      else if (window.__ttcoDebug) post({ ttco: 'debug', html: row.outerHTML.slice(0, 3000), parent: 'HISTORY' });
+    });
   }
 
   function checkPageState() {
     const body = textOf(document.body).toLowerCase();
-    if (document.querySelector('[data-e2e="chat-message"], [data-e2e="chat-room"], [data-e2e="live-chat-container"]')) setState('live');
+    if (/^\/login/.test(location.pathname)) setState('login');
+    else if (document.querySelector('[data-e2e="message-owner-name"], [data-e2e="chat-room"], [data-e2e="live-chat-container"], [data-e2e="enter-message"]')) setState('live');
     else if (document.querySelector('#captcha-verify-image, [class*="captcha"]')) setState('captcha');
     else if (/live (has )?ended|live encerrada|a live terminou|não está ao vivo|is not live|live has ended/.test(body)) setState('offline');
     else if (document.querySelector('[data-e2e="modal-title"]') && /log in|entrar|login/.test(body)) setState('login');
@@ -236,11 +308,14 @@ public sealed class TikTokChatReader : IDisposable
   }
 
   function start() {
-    // Existing rows are history: mark them seen without sending.
-    document.querySelectorAll('[data-e2e="chat-message"]').forEach((r) => seen.add(r));
-    new MutationObserver((mutations) => {
-      for (const m of mutations) m.addedNodes.forEach(scan);
-    }).observe(document.body, { childList: true, subtree: true });
+    let pending = false;
+    new MutationObserver(() => {
+      if (pending) return;
+      pending = true;
+      setTimeout(() => { pending = false; sweep(); }, 150);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    // Whatever is in the chat during the first seconds is history: remember it, don't send it.
+    setTimeout(() => { sweep(); primed = true; }, 4000);
     setInterval(checkPageState, 5000);
     checkPageState();
   }

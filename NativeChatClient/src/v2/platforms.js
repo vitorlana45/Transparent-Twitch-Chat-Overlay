@@ -33,7 +33,10 @@ const PlatformChat = (function () {
   }
 
   function isSafeImageUrl(url) {
-    return typeof url === "string" && /^https:\/\//i.test(url);
+    return (
+      typeof url === "string" &&
+      (/^https:\/\//i.test(url) || /^data:image\/(png|webp|gif|jpeg);base64,[A-Za-z0-9+/=]+$/.test(url))
+    );
   }
 
   // Replace words that match the loaded 7TV/BTTV/FFZ emotes (global + channel).
