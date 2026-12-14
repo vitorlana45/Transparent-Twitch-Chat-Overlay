@@ -129,11 +129,21 @@ const PlatformChat = (function () {
     // TikTok events (joins, likes, shares, follows, notices): shown like TikTok, a bit dimmer.
     '.chat_line[data-id^="tt-ev-"]{opacity:0.75}' +
     '.chat_line[data-id^="tt-ev-"] .message{font-style:italic}' +
-    "#platform-stats{position:fixed;top:4px;right:6px;z-index:50;display:flex;gap:8px;" +
-    "font-size:0.75em;line-height:1.4;pointer-events:none}" +
-    ".platform-stats-row{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;" +
-    "border-radius:10px;background:rgba(0,0,0,0.55);color:#fff;white-space:nowrap}" +
-    ".platform-stats-row .platform-icon{margin-right:0}";
+    // Live counters: big, bold and high-contrast so the streamer can read them at a glance.
+    "#platform-stats{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:50;" +
+    "display:flex;gap:8px;pointer-events:none}" +
+    ".platform-stats-row{display:inline-flex;align-items:center;gap:14px;padding:6px 14px;" +
+    "border-radius:14px;background:rgba(0,0,0,0.85);border:2px solid #FE2C55;" +
+    "box-shadow:0 0 0 2px rgba(37,244,238,0.55),0 4px 14px rgba(0,0,0,0.6);" +
+    "color:#fff;white-space:nowrap;font-size:1.15em;font-weight:800;line-height:1.2;" +
+    "text-shadow:0 1px 2px #000}" +
+    ".platform-stats-row .platform-icon{margin-right:0;width:1.2em;height:1.2em}" +
+    ".platform-stat{display:inline-flex;align-items:center;gap:6px}" +
+    ".platform-stat-icon{font-size:1.1em}" +
+    ".platform-stat-viewers .platform-stat-value{color:#25F4EE}" +
+    ".platform-stat-likes .platform-stat-value{color:#FE2C55}" +
+    // Keep chat lines out from under the bar: older lines are cut at its bottom edge.
+    "body.has-platform-stats #chat_container{max-height:calc((100vh - 52px) / var(--scale, 1))}";
   (document.head || document.documentElement).appendChild(style);
 
   // Live counters (viewers, likes) shown in a small bar at the top of the overlay.
@@ -144,6 +154,7 @@ const PlatformChat = (function () {
       bar = document.createElement("div");
       bar.id = "platform-stats";
       document.body.appendChild(bar);
+      document.body.classList.add("has-platform-stats");
     }
     const id = "platform-stats-" + payload.platform.replace(/[^a-z]/g, "");
     let row = document.getElementById(id);
@@ -157,8 +168,12 @@ const PlatformChat = (function () {
     const likes = escapeText(payload.likes || "");
     row.innerHTML =
       serviceIcon(payload.platform) +
-      (viewers ? `<span class="platform-stat" title="Espectadores">👁 ${viewers}</span>` : "") +
-      (likes ? `<span class="platform-stat" title="Curtidas">❤ ${likes}</span>` : "");
+      (viewers
+        ? `<span class="platform-stat platform-stat-viewers" title="Espectadores"><span class="platform-stat-icon">👁</span><span class="platform-stat-value">${viewers}</span></span>`
+        : "") +
+      (likes
+        ? `<span class="platform-stat platform-stat-likes" title="Curtidas"><span class="platform-stat-icon">❤️</span><span class="platform-stat-value">${likes}</span></span>`
+        : "");
   }
 
   return { receive, status, stats, renderRuns, serviceIcon };
