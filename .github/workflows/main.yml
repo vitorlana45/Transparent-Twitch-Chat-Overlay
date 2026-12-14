@@ -25,6 +25,18 @@ jobs:
         with:
           dotnet-version: '8.0.x' # Use the .NET version your project needs
 
+      # 2b. Build the NativeChat overlay (the WPF build embeds NativeChatClient/dist)
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build NativeChat
+        working-directory: NativeChatClient
+        run: |
+          npm ci
+          npm run build
+
       # 3. Restore project's dependencies
       - name: Restore dependencies
         run: dotnet restore
