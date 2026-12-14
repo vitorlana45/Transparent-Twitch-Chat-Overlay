@@ -106,7 +106,9 @@
         <Grid Name="jChatGrid" Visibility="Visible"  Grid.Column="1">
             <StackPanel HorizontalAlignment="Left" Orientation="Vertical" Width="127">
                 <Label Content="Username" HorizontalAlignment="Left" Margin="20,33,0,0" VerticalAlignment="Top" FontWeight="Bold"/>
-                <Label Content="Redemptions" HorizontalAlignment="Left" Margin="20,50,0,0" FontWeight="Bold"/>
+                <Label Content="Kick" HorizontalAlignment="Left" Margin="20,14,0,0" VerticalAlignment="Top" FontWeight="Bold"/>
+                <Label Content="TikTok" HorizontalAlignment="Left" Margin="20,14,0,0" VerticalAlignment="Top" FontWeight="Bold"/>
+                <Label Content="Redemptions" HorizontalAlignment="Left" Margin="20,80,0,0" FontWeight="Bold"/>
                 <Label Content="Twitch" HorizontalAlignment="Left" Margin="20,20,0,0" VerticalAlignment="Top" FontWeight="Bold"/>
                 <Label Content="Filter Settings" HorizontalAlignment="Left" Margin="20,25,0,0" VerticalAlignment="Top" FontWeight="Bold"/>
                 <Label Content="Chat Sound" HorizontalAlignment="Left" Margin="20,35,0,0" VerticalAlignment="Top" FontWeight="Bold"/>
@@ -119,8 +121,33 @@
                          Margin="20,27,0,0" 
                          TextWrapping="NoWrap" 
                          ui:ControlHelper.PlaceholderText="Username"
-                         VerticalAlignment="Top" 
+                         VerticalAlignment="Top"
                          Width="240"/>
+                <TextBox Name="tb_kickChannel"
+                         HorizontalAlignment="Left"
+                         Height="23"
+                         Margin="20,8,0,0"
+                         TextWrapping="NoWrap"
+                         ui:ControlHelper.PlaceholderText="Kick channel (optional)"
+                         ToolTip="Kick channel name, e.g. kick.com/NAME"
+                         VerticalAlignment="Top"
+                         Width="240"/>
+                <TextBox Name="tb_tiktokUser"
+                         HorizontalAlignment="Left"
+                         Height="23"
+                         Margin="20,8,0,0"
+                         TextWrapping="NoWrap"
+                         ui:ControlHelper.PlaceholderText="TikTok username (optional)"
+                         ToolTip="TikTok username, e.g. tiktok.com/@NAME"
+                         VerticalAlignment="Top"
+                         Width="240"/>
+                <Button Name="btShowTikTokWindow"
+                        Margin="20,8,14,0"
+                        Content="Show TikTok window (login / captcha)"
+                        Height="28"
+                        FontSize="12"
+                        ToolTip="Opens the hidden TikTok page used to read chat. Sign in or solve a captcha there, then close it."
+                        Click="btShowTikTokWindow_Click" />
                 <ui:HyperlinkButton Click="HyperlinkButtonAppearanceSettings_Click">
                     <ui:SimpleStackPanel Orientation="Horizontal" Spacing="8">
                         <ui:SymbolIcon Symbol="Link"/>

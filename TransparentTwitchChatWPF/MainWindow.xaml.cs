@@ -130,6 +130,7 @@ using System.Windows.Documents;
 using System.Windows.Navigation;
 using System.Windows.Threading;
 using TransparentTwitchChatWPF.ChatProviders;
+using TransparentTwitchChatWPF.Platforms;
 using TransparentTwitchChatWPF.Twitch;
 using TransparentTwitchChatWPF.Utils;
 using TransparentTwitchChatWPF.View;
@@ -148,6 +149,7 @@ public partial class MainWindow : Window, BrowserWindow
     private readonly NativeChatFileManager _nativeChatFileManager;
 
     private WebView2 webView;
+    private PlatformChatHub _platformHub;
     private bool hasWebView2Runtime = false;
 
     private DispatcherTimer _timerCheckForegroundFocus;
@@ -1036,6 +1038,7 @@ public partial class MainWindow : Window, BrowserWindow
                         }
 
                         await new NativeChatProvider().ConfigureAsync(webView.CoreWebView2);
+                        await ApplyPlatformChatsAsync();
                         return;
                     }
                 }
@@ -1174,6 +1177,10 @@ public partial class MainWindow : Window, BrowserWindow
 
                 SetupChatProvider();
 
+                // Kick / TikTok only run with NativeChat; stop them for other chat types.
+                if (chatType != ChatTypes.NativeChat)
+                    _ = _platformHub?.ApplyAsync("", "");
+
                 /*
                 if (!App.Settings.GeneralSettings.RedemptionsEnabled)
                                 _twitchService.DisableEventSub(); 
@@ -1211,6 +1218,12 @@ public partial class MainWindow : Window, BrowserWindow
         {
             App.Settings.RevertChanges();
             HotkeyManager.Current.IsEnabled = true;
+        }
+
+        if (_platformHub != null && _platformHub.ShowTikTokWindowRequested)
+        {
+            _platformHub.ShowTikTokWindowRequested = false;
+            _platformHub.ShowTikTokWindow();
         }
     }
 
@@ -1313,7 +1326,9 @@ public partial class MainWindow : Window, BrowserWindow
 #else
         _logger.LogInformation("Checking for updates...");
 
-        var mgr = new UpdateManager(new GithubSource("https://github.com/baffler/Transparent-Twitch-Chat-Overlay", null, false));
+        // Fork: updates come from this fork's releases, so an upstream release
+        // (without Kick/TikTok) never replaces this build.
+        var mgr = new UpdateManager(new GithubSource("https://github.com/vitorlana45/Transparent-Twitch-Chat-Overlay", null, false));
 
         try
         {
@@ -1412,6 +1427,25 @@ public partial class MainWindow : Window, BrowserWindow
         if (App.Settings.GeneralSettings.jChatURL.ToLower().Contains("giambaj.it"))
         {
             App.Settings.GeneralSettings.jChatURL = string.Empty;
+        }
+    }
+
+    /// <summary>Starts/stops the Kick and TikTok readers to match the NativeChat settings.</summary>
+    private async Task ApplyPlatformChatsAsync()
+    {
+        if (_platformHub == null)
+        {
+            _platformHub = new PlatformChatHub(() => webView?.CoreWebView2, Dispatcher, _logger);
+            PlatformChatHub.Current = _platformHub;
+        }
+
+        try
+        {
+            await _platformHub.ApplyAsync(App.Settings.jChatSettings.Kick, App.Settings.jChatSettings.TikTok);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to start Kick/TikTok chat readers.");
         }
     }
 
@@ -1658,6 +1692,9 @@ public partial class MainWindow : Window, BrowserWindow
     private void Window_Closed(object sender, EventArgs e)
     {
         Growl.GrowlMessageRequested -= HandleGrowlMessage;
+        _platformHub?.Dispose();
+        _platformHub = null;
+        PlatformChatHub.Current = null;
 
         if (!App.IsShuttingDown)
             ExitApplication();

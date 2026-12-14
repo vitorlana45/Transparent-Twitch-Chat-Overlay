@@ -59,7 +59,16 @@ nativeChatHost.addEventListener('message', event => {
           hasReceivedCredentials = true;
           console.log("Credentials received.");
           break;
-          
+
+      case 'platformMessage':
+          // Kick / TikTok messages forwarded by the WPF host
+          if (hasStartedNativeChat) PlatformChat.receive(message.payload);
+          return;
+
+      case 'platformStatus':
+          PlatformChat.status(message.payload);
+          return;
+
       default:
           console.warn("Received unknown message type:", message.type);
           return;
@@ -1205,6 +1214,9 @@ Chat = {
       $chatLine.attr("data-id", info.id);
       var $userInfo = $("<span></span>");
       $userInfo.addClass("user_info");
+      if (service != "twitch") {
+        $userInfo.append(PlatformChat.serviceIcon(service));
+      }
 
       // if (service == "youtube") {
       //     $userInfo.append('<span id="service" style="color:red";>> | </span>')
@@ -1328,7 +1340,7 @@ Chat = {
       $username.html(info["display-name"] ? info["display-name"] : nick); // if display name is set, use that instead of twitch name
       var $usernameCopy = null;
       // check the info for seventv paints and add them to the username
-      if (service != "youtube") {
+      if (service == "twitch") {
         if (Chat.info.seventvPaints[nick] && Chat.info.seventvPaints[nick].length > 0) {
           // console.log("Found 7tv paints for " + nick);
           $usernameCopy = $username.clone();
@@ -1466,7 +1478,7 @@ Chat = {
       $userInfo.append($username);
 
       // Add pronouns if enabled
-      if (Chat.info.showPronouns && service !== "youtube") {
+      if (Chat.info.showPronouns && service === "twitch") {
         var $pronoun = $("<span></span>");
         $pronoun.addClass("pronoun");
         
@@ -1491,7 +1503,7 @@ Chat = {
       }
 
       // Updating the 7tv checker
-      if (service != "youtube") {
+      if (service == "twitch") {
         if (Chat.info.seventvCheckers[info["user-id"]]) {
           // console.log(
           //   Chat.info.seventvCheckers[info["user-id"]].timestamp +
@@ -1612,7 +1624,7 @@ Chat = {
         }
 
         // Check personal emotes if not YouTube
-        if (!isReplaced && service !== "youtube" && Chat.info.seventvPersonalEmotes[info["user-id"]]) {
+        if (!isReplaced && service === "twitch" && Chat.info.seventvPersonalEmotes[info["user-id"]]) {
           Object.entries(Chat.info.seventvPersonalEmotes[info["user-id"]]).forEach((emote) => {
             if (word === emote[0]) {
               let replacement;
@@ -1662,7 +1674,7 @@ Chat = {
 
       // message = escapeHtml(message);
 
-      if (service != "youtube") {
+      if (service == "twitch") {
         if (info.bits && parseInt(info.bits) > 0) {
           var bits = parseInt(info.bits);
           var parsed = false;
@@ -1711,20 +1723,9 @@ Chat = {
         message = message.replace(/(<img[^>]*class="emote"[^>]*>)\s+(<img[^>]*class="emote"[^>]*>)/g, '$1$2');
       });
 
-      if (service == "youtube") {
-        message = "";
-        info.runs.forEach((run) => {
-          if ('emoji' in run) {
-            // This is an EmojiRun
-            message += `<img class="emote" src="${run.emoji.image[0].url}">`;
-          } else if ('text' in run) {
-            // This is a TextRun
-            message += run.text;
-          } else {
-            // Fallback for any unexpected run type
-            message += run.toString().replace(/>/g, '&gt;');
-          }
-        });
+      if (service != "twitch" && Array.isArray(info.runs)) {
+        // YouTube, Kick and TikTok messages arrive as runs of text and emote images.
+        message = PlatformChat.renderRuns(info.runs);
 
         // Object.entries(Chat.info.emotes).forEach((emote) => {
         //   const emoteRegex = new RegExp(`(^|\\s)${escapeRegExp(emote[0])}($|\\s)`, 'g');

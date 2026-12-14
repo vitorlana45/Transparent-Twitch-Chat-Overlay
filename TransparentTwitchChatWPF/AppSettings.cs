@@ -344,6 +344,13 @@ public class jChatConfig
     [JsonPropertyName("yt")] // OLD: youtubeChannel
     public string Yt { get; set; } = "";
 
+    // Kick channel slug and TikTok username; read by the WPF host (PlatformChatHub).
+    [JsonPropertyName("kick")]
+    public string Kick { get; set; } = "";
+
+    [JsonPropertyName("tiktok")]
+    public string TikTok { get; set; } = "";
+
     [JsonPropertyName("voice")] // OLD: ttsVoice
     public string Voice { get; set; } = "";
 

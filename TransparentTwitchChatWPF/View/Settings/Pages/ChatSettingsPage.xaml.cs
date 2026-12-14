@@ -40,6 +40,8 @@ public partial class ChatSettingsPage : UserControl
 
         this.tbUsername.Text = App.Settings.GeneralSettings.Username;
         this.tb_nativeChatUsername.Text = App.Settings.jChatSettings.Channel;
+        this.tb_kickChannel.Text = App.Settings.jChatSettings.Kick;
+        this.tb_tiktokUser.Text = App.Settings.jChatSettings.TikTok;
         this.tbUsername2.Text = App.Settings.GeneralSettings.Username;
         this.tbTwitchPopoutUsername.Text = App.Settings.GeneralSettings.Username;
         this.cbRedemptions.IsChecked = App.Settings.GeneralSettings.RedemptionsEnabled;
@@ -176,6 +178,8 @@ public partial class ChatSettingsPage : UserControl
             {
                 App.Settings.GeneralSettings.Username = this.tb_nativeChatUsername.Text;
                 App.Settings.jChatSettings.Channel = this.tb_nativeChatUsername.Text;
+                App.Settings.jChatSettings.Kick = NormalizeHandle(this.tb_kickChannel.Text, "kick.com/");
+                App.Settings.jChatSettings.TikTok = NormalizeHandle(this.tb_tiktokUser.Text, "tiktok.com/@");
                 App.Settings.GeneralSettings.jChatURL = string.Empty;
                 App.Settings.GeneralSettings.RedemptionsEnabled = this.cbRedemptions2.IsChecked ?? false;
                 if (App.Settings.GeneralSettings.RedemptionsEnabled)
@@ -183,6 +187,36 @@ public partial class ChatSettingsPage : UserControl
                 App.Settings.GeneralSettings.ChatNotificationSound = this.comboChatSound2.SelectedValue.ToString();
             }
         }
+    }
+
+    /// <summary>Accepts "name", "@name" or a full channel URL and returns just the name.</summary>
+    private static string NormalizeHandle(string input, string urlMarker)
+    {
+        string value = (input ?? string.Empty).Trim();
+        int idx = value.IndexOf(urlMarker, StringComparison.OrdinalIgnoreCase);
+        if (idx >= 0)
+            value = value.Substring(idx + urlMarker.Length);
+        value = value.TrimStart('@');
+        int cut = value.IndexOfAny(new[] { '/', '?', '#' });
+        if (cut >= 0)
+            value = value.Substring(0, cut);
+        return value.Trim();
+    }
+
+    private void btShowTikTokWindow_Click(object sender, RoutedEventArgs e)
+    {
+        var hub = TransparentTwitchChatWPF.Platforms.PlatformChatHub.Current;
+        if (hub == null || !hub.HasTikTok)
+        {
+            MessageBox.Show(
+                "Set a TikTok username, save, and make sure the chat type is NativeChat first.",
+                "TikTok", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        // The settings dialog is modal and would block the TikTok window, so it
+        // opens right after this dialog closes.
+        hub.ShowTikTokWindowRequested = true;
+        this.btShowTikTokWindow.Content = "TikTok window opens when settings close";
     }
 
     public void OnTwitchConnectionStatusChanged(TwitchConnectionStatus twitchConnectionStatus)
